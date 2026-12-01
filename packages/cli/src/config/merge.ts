@@ -64,6 +64,9 @@ function cliOptionsToConfig(options: CLIOptions): PartialMailDevConfig {
   if (options.logMailContents !== undefined)
     config.logMailContents = options.logMailContents
   if (options.mcp !== undefined) config.mcp = options.mcp
+  if (options.ses !== undefined) config.ses = options.ses
+  if (options.sesAccessKey !== undefined) config.sesAccessKey = options.sesAccessKey
+  if (options.sesKeyId !== undefined) config.sesKeyId = options.sesKeyId
 
   // Auto-relay (can be boolean or string)
   if (options.autoRelay !== undefined) {

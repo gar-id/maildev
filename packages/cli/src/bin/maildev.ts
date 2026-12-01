@@ -110,6 +110,7 @@ program.action(async (options: CLIOptions) => {
             `    URL:     ${webUrl}`,
             config.webUser ? '    Auth:    Enabled' : '',
             config.mcp ? `    MCP:     ${webUrl}mcp` : '',
+            config.ses ? `    SESv2:   ${webUrl}v2/email` : '',
           ]),
       '',
       ...(config.outgoingHost

@@ -176,6 +176,15 @@ export class Orchestrator {
       if (this.config.mcp) {
         apiOptions.mcp = { enabled: true }
       }
+      if (this.config.ses) {
+        const accessKeyId = this.config.sesAccessKey || process.env.MAILDEV_SES_ACCESS_KEY
+        const secretAccessKey = this.config.sesKeyId || process.env.MAILDEV_SES_KEY_ID
+        apiOptions.ses = {
+          enabled: true,
+          ...(accessKeyId ? { accessKeyId } : {}),
+          ...(secretAccessKey ? { secretAccessKey } : {}),
+        }
+      }
       this.api = createAPIServer(apiOptions)
 
       await this.api.registerPlugins()

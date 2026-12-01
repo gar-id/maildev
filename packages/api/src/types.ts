@@ -33,6 +33,20 @@ export interface APIServerOptions {
   logger?: boolean
   /** MCP server configuration */
   mcp?: MCPConfig
+  /** SESv2 server configuration */
+  ses?: SESConfig
+}
+
+/**
+ * SESv2 server configuration
+ */
+export interface SESConfig {
+  /** Enable the SESv2-compatible HTTP API at /v2/email/* */
+  enabled: boolean
+  /** Access Key ID required when outgoing secure / auth is enabled */
+  accessKeyId?: string
+  /** Secret Access Key required when outgoing secure / auth is enabled */
+  secretAccessKey?: string
 }
 
 /**

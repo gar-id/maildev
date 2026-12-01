@@ -98,6 +98,34 @@ export class SMTPServer extends EventEmitter {
   }
 
   /**
+   * Ingest a fully-buffered raw RFC822 message through the same parse/store pipeline.
+   */
+  async ingestRawEmail(
+    raw: Buffer,
+    envelope: { from: string; to: string[] }
+  ): Promise<string> {
+    const id = makeId()
+    const emlPath = join(this.mailDir, `${id}.eml`)
+    await writeFile(emlPath, raw)
+
+    const parsed = await parseEmailBuffer(raw)
+
+    if (parsed.attachments && parsed.attachments.length > 0) {
+      await this.saveAttachments(id, parsed.attachments)
+    }
+
+    const storedEnvelope: StoredEnvelope = {
+      from: { address: envelope.from },
+      to: envelope.to.map((address) => ({ address })),
+      host: 'ses-api',
+      remoteAddress: 'ses-api',
+    }
+
+    const email = await this.saveEmail(id, storedEnvelope, parsed)
+    return email.id
+  }
+
+  /**
    * Start the SMTP server
    */
   async start(): Promise<void> {

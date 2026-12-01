@@ -291,6 +291,25 @@ export interface MailDevConfig {
   mcp?: boolean
 
   /**
+   * Enable SESv2 API at /v2/email/*
+   * CLI: --ses
+   * @default false
+   */
+  ses?: boolean
+
+  /**
+   * SESv2 Access Key ID
+   * CLI: --ses-access-key <key>
+   */
+  sesAccessKey?: string
+
+  /**
+   * SESv2 Secret Access Key
+   * CLI: --ses-key-id <secret>
+   */
+  sesKeyId?: string
+
+  /**
    * Explicit config file path
    * CLI: --config <file>
    */
@@ -338,5 +357,8 @@ export interface CLIOptions {
   silent?: boolean
   logMailContents?: boolean
   mcp?: boolean
+  ses?: boolean
+  sesAccessKey?: string
+  sesKeyId?: string
   config?: string
 }

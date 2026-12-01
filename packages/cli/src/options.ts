@@ -152,6 +152,18 @@ export function configureOptions(program: Command): void {
       'Enable MCP server at /mcp endpoint'
     )
     .option(
+      '--ses',
+      'Enable SESv2 API at /v2/email endpoint'
+    )
+    .option(
+      '--ses-access-key <key>',
+      'SESv2 Access Key ID for authentication'
+    )
+    .option(
+      '--ses-key-id <secret>',
+      'SESv2 Secret Access Key for authentication'
+    )
+    .option(
       '--config <path>',
       'Path to configuration file'
     )

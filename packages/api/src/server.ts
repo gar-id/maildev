@@ -21,6 +21,7 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js'
 import { registerMCPHandlers, type EmailDataSource } from '@maildev/mcp'
 import { toSummary, type Storage, type Email, type SortOrder } from '@maildev/core'
+import { buildRawMime } from './ses-mime.js'
 import type { SMTPServer } from '@maildev/smtp'
 import type {
   APIServerOptions,
@@ -131,6 +132,9 @@ export class APIServer extends EventEmitter {
 
     // Setup MCP server (if enabled)
     this.setupMCP()
+
+    // Setup SESv2 server (if enabled)
+    this.setupSES()
 
     // Setup WebSocket (Socket.io)
     this.setupWebSocket()
@@ -667,6 +671,169 @@ export class APIServer extends EventEmitter {
     const protocol = this.options.https ? 'https' : 'http'
     const basePath = this.options.basePath ?? ''
     return `${protocol}://${printHost}:${port}${basePath}`
+  }
+
+  private setupSES(): void {
+    if (!this.options.ses?.enabled) {
+      return
+    }
+
+    if (!this.smtp) {
+      throw new Error('SES API requires an SMTP server instance')
+    }
+
+    const basePath = this.options.basePath ?? ''
+    const configSets = new Set<string>()
+
+    const sesError = (reply: FastifyReply, status: number, errorType: string, message: string) => {
+      reply.header('X-Amzn-ErrorType', errorType)
+      return reply.status(status).send({ message })
+    }
+
+    // SendEmail (SESv2)
+    this.app.post(`${basePath}/v2/email/outbound-emails`, async (request, reply) => {
+      // Check for AWS SigV4 authorization if keys are configured
+      const accessKeyId = this.options.ses?.accessKeyId || process.env.MAILDEV_SES_ACCESS_KEY
+      const secretAccessKey = this.options.ses?.secretAccessKey || process.env.MAILDEV_SES_KEY_ID
+
+      if (accessKeyId || secretAccessKey) {
+        const authHeader = request.headers.authorization
+        if (!authHeader) {
+          return sesError(reply, 403, 'AccessDeniedException', 'Missing Authorization header')
+        }
+
+        // Expected AWS SigV4 Authorization format:
+        // AWS4-HMAC-SHA256 Credential=ACCESS_KEY_ID/date/region/service/aws4_request, SignedHeaders=..., Signature=...
+        // Or simpler check if Credential starts with the expected accessKeyId
+        if (accessKeyId && !authHeader.includes(`Credential=${accessKeyId}/`)) {
+          return sesError(reply, 403, 'AccessDeniedException', 'Invalid Access Key ID')
+        }
+      }
+
+      const body = request.body as any
+      if (!body) {
+        return sesError(reply, 400, 'ValidationException', 'Missing request body')
+      }
+
+      const fromAddress = body.FromEmailAddress
+      if (!fromAddress || typeof fromAddress !== 'string') {
+        return sesError(reply, 400, 'ValidationException', 'Missing or invalid FromEmailAddress')
+      }
+
+      const destination = body.Destination
+      if (!destination || typeof destination !== 'object') {
+        return sesError(reply, 400, 'ValidationException', 'Missing or invalid Destination')
+      }
+
+      const toAddresses = destination.ToAddresses || []
+      const ccAddresses = destination.CcAddresses || []
+      const bccAddresses = destination.BccAddresses || []
+
+      if (
+        (!Array.isArray(toAddresses) || toAddresses.length === 0) &&
+        (!Array.isArray(ccAddresses) || ccAddresses.length === 0) &&
+        (!Array.isArray(bccAddresses) || bccAddresses.length === 0)
+      ) {
+        return sesError(reply, 400, 'ValidationException', 'Destination must contain at least one recipient')
+      }
+
+      const content = body.Content
+      if (!content || typeof content !== 'object') {
+        return sesError(reply, 400, 'ValidationException', 'Missing or invalid Content')
+      }
+
+      const hasSimple = !!content.Simple
+      const hasRaw = !!content.Raw
+      const hasTemplate = !!content.Template
+
+      const count = (hasSimple ? 1 : 0) + (hasRaw ? 1 : 0) + (hasTemplate ? 1 : 0)
+      if (count !== 1) {
+        return sesError(
+          reply,
+          400,
+          'ValidationException',
+          'Content must specify exactly one of Simple, Raw, or Template'
+        )
+      }
+
+      if (hasTemplate) {
+        return sesError(reply, 400, 'ValidationException', 'Templates are not supported by MailDev SES API')
+      }
+
+      try {
+        let rawBuffer: Buffer
+
+        if (hasRaw) {
+          const rawData = content.Raw.Data
+          if (!rawData) {
+            return sesError(reply, 400, 'ValidationException', 'Missing Content.Raw.Data')
+          }
+          rawBuffer = Buffer.isBuffer(rawData)
+            ? rawData
+            : Buffer.from(rawData, 'base64')
+        } else {
+          // Simple content
+          const simple = content.Simple
+          const subject = simple.Subject?.Data || ''
+          const text = simple.Body?.Text?.Data
+          const html = simple.Body?.Html?.Data
+          const attachments = simple.Attachments
+
+          rawBuffer = await buildRawMime(
+            fromAddress,
+            toAddresses,
+            ccAddresses,
+            bccAddresses,
+            body.ReplyToAddresses,
+            {
+              subject,
+              text,
+              html,
+              attachments,
+            }
+          )
+        }
+
+        const allRecipients = [...toAddresses, ...ccAddresses, ...bccAddresses]
+        const messageId = await this.smtp!.ingestRawEmail(rawBuffer, {
+          from: fromAddress,
+          to: allRecipients,
+        })
+
+        return { MessageId: messageId }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Unknown error'
+        console.error('SES Ingest Error:', error)
+        return sesError(reply, 500, 'InternalFailure', message)
+      }
+    })
+
+    // Configuration Sets
+    this.app.post(`${basePath}/v2/email/configuration-sets`, async (request, reply) => {
+      const body = request.body as any
+      const name = body?.ConfigurationSetName
+      if (!name || typeof name !== 'string') {
+        return sesError(reply, 400, 'ValidationException', 'Missing ConfigurationSetName')
+      }
+      configSets.add(name)
+      return {}
+    })
+
+    this.app.get(`${basePath}/v2/email/configuration-sets`, async () => {
+      return {
+        ConfigurationSets: Array.from(configSets).map((name) => ({ ConfigurationSetName: name })),
+      }
+    })
+
+    this.app.delete<{ Params: { name: string } }>(
+      `${basePath}/v2/email/configuration-sets/:name`,
+      async (request) => {
+        configSets.delete(request.params.name)
+        return {}
+      }
+    )
+
+    console.info(`SESv2 API enabled at ${basePath}/v2/email`)
   }
 
   private setupMCP(): void {

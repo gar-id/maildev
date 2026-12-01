@@ -63,6 +63,7 @@ const BOOLEAN_VARS = new Set([
   'MAILDEV_HTTPS',
   'MAILDEV_DISABLE_WEB',
   'MAILDEV_MCP',
+  'MAILDEV_SES',
   'MAILDEV_VERBOSE',
   'MAILDEV_SILENT',
 ])
@@ -149,6 +150,9 @@ function envVarToConfigKey(envVar: string): keyof PartialMailDevConfig | null {
     verbose: 'verbose',
     silent: 'silent',
     mcp: 'mcp',
+    ses: 'ses',
+    sesAccessKey: 'sesAccessKey',
+    sesKeyId: 'sesKeyId',
   }
 
   return mapping[camelCase] || null
